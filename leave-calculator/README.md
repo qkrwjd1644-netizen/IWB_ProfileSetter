@@ -2,16 +2,14 @@
 
 연차 잔여일 계산 달력 + **휴무신청서 엑셀 자동 작성** 데스크톱 프로그램 (Windows).
 
-## 받기
+## 받기 / 설치
 
-GitHub의 **Actions → 연차계산기 빌드 (Windows)** 에서 가장 최근 실행을 열고,
-아래쪽 *Artifacts* 의 `leave-calculator-windows` 를 내려받아 압축을 풉니다.
+- `LeaveCalculator-Setup-x.x.x.exe` : 설치 프로그램. 실행 → **다음 → 마침** 이면 설치되고
+  바탕화면·시작 메뉴에 *연차계산기* 바로가기가 생깁니다. 관리자 권한이 필요 없습니다.
+  지우려면 Windows *설정 → 앱* 에서 *연차계산기* 를 제거합니다 (입력한 기록은 남습니다).
+- `LeaveCalculator-Portable-x.x.x.exe` : 설치 없이 실행. 켤 때마다 압축을 푸느라 10초 정도 아무 창이 안 뜰 수 있습니다.
 
-- `연차계산기-x.x.x-portable.exe` : 설치 없이 바로 실행
-- `연차계산기-x.x.x-x64.zip` : 압축을 풀어 폴더째 두고 `연차계산기.exe` 실행 (실행이 조금 더 빠름)
-
-서명되지 않은 프로그램이라 처음 실행할 때 Windows SmartScreen 경고가 나오면
-**추가 정보 → 실행** 을 누르세요.
+서명되지 않은 프로그램이라 처음 실행할 때 Windows 보호 창이 나오면 **추가 정보 → 실행** 을 누르세요.
 
 ## 사용법
 
@@ -32,7 +30,8 @@ GitHub의 **Actions → 연차계산기 빌드 (Windows)** 에서 가장 최근 
 ```bash
 npm install
 npm start            # 실행
-npm run dist:win     # Windows용 exe 빌드 (dist/)
+npm run dist:win     # 설치 없이 실행하는 exe (dist/)
+npm run dist:setup   # 설치 프로그램 (NSIS의 makensis 필요)
 ```
 
 - `src/index.html` – 화면 (계산 로직 포함)

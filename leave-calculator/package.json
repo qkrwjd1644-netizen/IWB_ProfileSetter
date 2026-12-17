@@ -6,18 +6,29 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win portable zip --x64"
+    "dist:win": "electron-builder --win portable --x64 --publish never",
+    "dist:setup": "electron-builder --win dir --x64 --publish never && makensis -DVERSION=%npm_package_version% installer/installer.nsi"
   },
   "build": {
     "appId": "local.leave-calculator",
     "productName": "연차계산기",
-    "files": ["src/**/*", "assets/**/*", "package.json"],
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
     "win": {
       "signAndEditExecutable": false,
-      "artifactName": "연차계산기-${version}-${arch}.${ext}"
+      "target": [
+        "portable"
+      ]
     },
-    "portable": { "artifactName": "연차계산기-${version}-portable.exe" },
-    "directories": { "output": "dist" }
+    "portable": {
+      "artifactName": "LeaveCalculator-Portable-${version}.${ext}"
+    },
+    "directories": {
+      "output": "dist"
+    }
   },
   "dependencies": {
     "exceljs": "^4.4.0"
@@ -25,5 +36,6 @@
   "devDependencies": {
     "electron": "^33.0.0",
     "electron-builder": "^25.1.8"
-  }
+  },
+  "author": "leave-calculator"
 }
