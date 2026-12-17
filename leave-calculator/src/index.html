@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<meta name="color-scheme" content="light dark">
+<style>html{color-scheme:light}body{margin:0}[hidden]{display:none!important}</style>
+<title>연차계산기</title>
+<style>
+/* Layout: 상단 요약(잔여 연차 + 계산식) → 월 탭 → 달력 → 선택한 날짜 편집. 한 열로 쌓이고, 넓은 화면에서는 요약이 왼쪽 고정 열이 된다. */
+:root {
+  --bg: #f3f6f8;
+  --surface: #ffffff;
+  --ink: #16242c;
+  --muted: #5a6e78;
+  --line: #d9e2e7;
+  --accent: #1c6b8e;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2f0f6;
+  --leave: #245fa8;      --leave-bg: #e3edfa;
+  --half: #2f7f9e;       --half-bg: #e4f3f8;
+  --night: #8a5a0c;      --night-bg: #fbefd8;
+  --duty: #6140b0;       --duty-bg: #ece6fa;
+  --sun: #c23b2d;
+  --sat: #2a62b0;
+  --danger: #b3261e;
+  --font: "Noto Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1a20; --surface: #15252d; --ink: #e6eef2; --muted: #93a9b3; --line: #2a3e48;
+    --accent: #62b6d8; --accent-ink: #0b1a21; --accent-soft: #1a3541;
+    --leave: #8dbbf0; --leave-bg: #1b3453;
+    --half: #7cc4de; --half-bg: #173a47;
+    --night: #ebbb6c; --night-bg: #3a2d14;
+    --duty: #b9a6f2; --duty-bg: #2e2750;
+    --sun: #f07f70; --sat: #82b2ee; --danger: #f2877f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1a20; --surface: #15252d; --ink: #e6eef2; --muted: #93a9b3; --line: #2a3e48;
+  --accent: #62b6d8; --accent-ink: #0b1a21; --accent-soft: #1a3541;
+  --leave: #8dbbf0; --leave-bg: #1b3453;
+  --half: #7cc4de; --half-bg: #173a47;
+  --night: #ebbb6c; --night-bg: #3a2d14;
+  --duty: #b9a6f2; --duty-bg: #2e2750;
+  --sun: #f07f70; --sat: #82b2ee; --danger: #f2877f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 16px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.top-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; }
+.stepper button { width: 36px; height: 36px; border: 0; background: transparent; font-size: 16px; }
+.stepper button:hover { background: var(--accent-soft); }
+.stepper output { min-width: 64px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: transparent; padding: 7px 12px; font-size: 14px; border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.status { font-size: 12px; color: var(--muted); }
+
+.layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 800px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+.total { display: flex; align-items: baseline; gap: 6px; }
+.total .num { font-size: 52px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--accent); }
+.total .unit { font-size: 18px; color: var(--muted); }
+.total.neg .num { color: var(--danger); }
+.cap { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0.04em; }
+.calc { width: 100%; border-collapse: collapse; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.calc td { padding: 8px 0; border-top: 1px solid var(--line); vertical-align: middle; }
+.calc td:first-child { font-weight: 500; }
+.calc td.v { text-align: right; white-space: nowrap; }
+.calc small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.calc .plus { color: var(--leave); }
+.calc input { width: 72px; text-align: right; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-variant-numeric: tabular-nums; }
+.calc tr.sum td { border-top: 2px solid var(--ink); font-weight: 700; }
+.help { margin: 12px 0 0; font-size: 12.5px; color: var(--muted); }
+
+.months { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; }
+.months button { flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 6px 11px; font-size: 14px; position: relative; }
+.months button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.months button.has::after { content: ""; position: absolute; right: 5px; top: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.months button[aria-pressed="true"].has::after { background: var(--accent-ink); }
+.cal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.cal-head h2 { margin: 0; font-size: 18px; }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dow { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 4px 0; }
+.dow.sun { color: var(--sun); } .dow.sat { color: var(--sat); }
+.day { min-height: 68px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 4px; text-align: left; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.day.blank { border: 0; background: transparent; cursor: default; }
+.day .n { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.day.sun .n { color: var(--sun); } .day.sat .n { color: var(--sat); }
+.day.today .n { background: var(--accent); color: var(--accent-ink); border-radius: 10px; padding: 0 6px; align-self: flex-start; }
+.day.sel { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+.pill { font-size: 11px; line-height: 1.35; border-radius: 4px; padding: 0 4px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.pill.o1 { background: var(--leave-bg); color: var(--leave); }
+.pill.o2 { background: var(--half-bg); color: var(--half); border: 1px dashed var(--half); }
+.pill.n1 { background: var(--night-bg); color: var(--night); }
+.pill.d1 { background: var(--duty-bg); color: var(--duty); }
+@media (max-width: 480px) { .day { min-height: 60px; padding: 3px; } .pill { font-size: 10px; padding: 0 3px; } }
+
+.editor { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 10px; }
+.editor h3 { margin: 0; font-size: 15px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.row > label { width: 44px; font-weight: 500; font-size: 14px; }
+.mstat { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.mstat b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 14px; font-size: 14px; }
+.btn.danger { color: var(--danger); border-color: var(--danger); }
+.btn.solid { background: var(--danger); color: #fff; border-color: var(--danger); }
+.hrs input { width: 70px; text-align: right; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+
+/* ---- 프로그램 추가 ---- */
+:root { --font: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.btn:disabled { opacity: .5; cursor: default; }
+.pill .ok { font-weight: 700; margin-left: 2px; }
+.applied { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: 13px; }
+
+dialog#formdlg { width: min(680px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
+dialog#formdlg::backdrop { background: rgba(10, 20, 26, .45); }
+.dlg { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100vh - 26px); }
+.dlg header, .dlg footer { padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dlg header { border-bottom: 1px solid var(--line); }
+.dlg header h2 { margin: 0; font-size: 18px; }
+.dlg footer { border-top: 1px solid var(--line); flex-wrap: wrap; }
+.dlg .body { overflow: auto; padding: 14px 18px; display: grid; gap: 14px; }
+.dlg .x { border: 0; background: transparent; font-size: 20px; line-height: 1; padding: 4px 8px; color: var(--muted); }
+.fs { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0; min-width: 0; }
+.fs legend { font-size: 13px; font-weight: 700; padding: 0 4px; }
+.picks { display: grid; gap: 2px; max-height: 210px; overflow: auto; }
+.pick { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; font-size: 14px; }
+.pick:hover { background: var(--accent-soft); }
+.pick .when { min-width: 132px; }
+.pick .tag { font-size: 12px; border-radius: 4px; padding: 0 6px; }
+.pick .tag.o1 { background: var(--leave-bg); color: var(--leave); }
+.pick .tag.o2 { background: var(--half-bg); color: var(--half); }
+.pick .tag.ex { background: var(--duty-bg); color: var(--duty); }
+.pick .done { font-size: 12px; color: var(--muted); }
+.pick select, .addrow select, .addrow input, .f input, .f textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 5px 8px; }
+.pick .del { margin-left: auto; border: 0; background: none; color: var(--danger); font-size: 13px; }
+.empty { font-size: 13px; color: var(--muted); padding: 4px 6px; }
+.addrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; }
+.kinds { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.kinds label { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
+.fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+@media (max-width: 560px) { .fgrid { grid-template-columns: 1fr; } }
+.f { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 500; }
+.f.wide, .fs.wide { grid-column: 1 / -1; }
+.f input, .f textarea { width: 100%; color: var(--ink); font-size: 14px; }
+.f textarea { resize: vertical; min-height: 54px; }
+.f .hint { font-weight: 400; font-size: 12px; }
+.err { color: var(--danger); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>연차 계산기</h1>
+    <div class="top-tools">
+      <span class="status" id="status" role="status"></span>
+      <button type="button" class="btn primary" id="openform">휴무신청서 작성</button>
+      <div class="seg" id="ws" role="group" aria-label="주 시작 요일">
+        <button type="button" data-ws="0" aria-pressed="true">일요일 시작</button>
+        <button type="button" data-ws="1" aria-pressed="false">월요일 시작</button>
+      </div>
+      <div class="stepper" role="group" aria-label="연도">
+        <button type="button" id="yprev" aria-label="이전 연도">◀</button>
+        <output id="yval" aria-live="polite"></output>
+        <button type="button" id="ynext" aria-label="다음 연도">▶</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <section class="panel" aria-labelledby="sumttl">
+      <div class="cap" id="sumttl">잔여 연차</div>
+      <div class="total" id="total"></div>
+      <table class="calc" id="calc"></table>
+      <p class="help">날짜를 눌러 휴무·야근·당직을 기록하세요. 반차는 0.5일, 야근은 4시간에 0.5일(8시간 = 1일), 당직은 2회에 1일로 계산합니다.</p>
+      <p class="help">연차·반차를 기록한 뒤 <b>휴무신청서 작성</b>을 누르면 엑셀 신청서가 만들어집니다. 신청서를 만든 날짜에는 ✓ 표시가 붙습니다.</p>
+    </section>
+
+    <section class="panel" aria-label="월별 달력">
+      <div class="months" id="months" role="group" aria-label="월 선택"></div>
+      <div class="cal-head"><h2 id="mttl"></h2><div class="mstat" id="mstat"></div></div>
+      <div class="grid" id="grid"></div>
+      <div class="editor" id="editor"></div>
+      <div class="foot">
+        <span class="status">입력한 내용은 자동으로 저장됩니다.</span>
+        <span id="resetbox"></span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<dialog id="formdlg" aria-labelledby="dlgttl">
+  <form class="dlg" method="dialog" id="dlgform">
+    <header><h2 id="dlgttl">휴무신청서 작성</h2><button type="button" class="x" id="dlgclose" aria-label="닫기">×</button></header>
+    <div class="body">
+      <fieldset class="fs">
+        <legend>신청할 날짜</legend>
+        <div class="picks" id="picks"></div>
+        <div class="addrow">
+          <span>달력에 없는 날짜 추가</span>
+          <input type="date" id="exdate" aria-label="추가할 날짜">
+          <select id="exkind" aria-label="구분">
+            <option>연차</option><option>오전반차</option><option>오후반차</option><option>교육</option><option>훈련</option><option>대체</option><option>경조</option>
+          </select>
+          <button type="button" class="btn" id="exadd">추가</button>
+        </div>
+      </fieldset>
+
+      <div class="fgrid">
+        <label class="f wide">기간 <span class="hint">선택한 날짜로 자동 작성됩니다. 직접 고쳐도 됩니다.</span>
+          <textarea id="fperiod" rows="2"></textarea></label>
+        <fieldset class="fs wide">
+          <legend>근태구분</legend>
+          <div class="kinds" id="fkinds"></div>
+        </fieldset>
+        <label class="f">신청일자 <input type="date" id="fapply" required></label>
+        <label class="f">작성부서 <input type="text" id="fdept" placeholder="예: 설계부"></label>
+        <label class="f wide">신청자 (직급 이름) <input type="text" id="fname" placeholder="예: 대리 홍길동"></label>
+        <label class="f wide">사유 <input type="text" id="freason" placeholder="예: 개인 사유, 민방위"></label>
+        <label class="f">행선지 <input type="text" id="fdest"></label>
+        <label class="f">증빙서류 <input type="text" id="fproof"></label>
+        <label class="f wide">비고 <input type="text" id="fnote"></label>
+      </div>
+      <div class="err" id="ferr" role="alert"></div>
+    </div>
+    <footer>
+      <label class="applied"><input type="checkbox" id="fopen" checked> 만든 뒤 엑셀로 열기</label>
+      <span style="display:flex;gap:8px">
+        <button type="button" class="btn" id="dlgcancel">취소</button>
+        <button type="submit" class="btn primary" id="dlgmake">엑셀 신청서 만들기</button>
+      </span>
+    </footer>
+  </form>
+</dialog>
+
+<script>
+/*CALC*/
+const SEED_YEAR = 2026;
+const SEED = (() => {
+  const e = {};
+  const duty = ['02-07','02-28','03-07','03-21','03-28','04-04','05-09','06-03','06-06','06-13','06-20','06-27','08-08','09-19'];
+  const half = ['04-01','04-08'];
+  const full = ['05-18','06-05','06-15','06-22','07-13','07-24'];
+  duty.forEach(d => { e[SEED_YEAR + '-' + d] = { o: 0, n: 0, d: 1 }; });
+  half.forEach(d => { e[SEED_YEAR + '-' + d] = { o: 2, n: 0, d: 0 }; });
+  full.forEach(d => { e[SEED_YEAR + '-' + d] = { o: 1, n: 0, d: 0 }; });
+  return { base: 17, summer: 3, entries: e };
+})();
+
+function calc(y) {
+  let full = 0, half = 0, night = 0, duty = 0;
+  for (const v of Object.values(y.entries)) {
+    if (v.o === 1) full++;
+    else if (v.o === 2) half++;
+    night += v.n || 0;
+    if (v.d) duty++;
+  }
+  const halfDays = half / 2, nightDays = night / 8, dutyDays = duty / 2;
+  const total = y.base - full - halfDays + nightDays + dutyDays - y.summer;
+  return { full, half, halfDays, night, nightDays, duty, dutyDays, total };
+}
+/*END*/
+
+const DOW = ['일','월','화','수','목','금','토'];
+const KINDS = ['연차','반차','교육','훈련','대체','경조'];
+const pad = n => String(n).padStart(2, '0');
+const keyOf = (y, m, d) => y + '-' + pad(m + 1) + '-' + pad(d);
+const fmt = n => (Math.round(n * 100) / 100).toString();
+const clone = o => JSON.parse(JSON.stringify(o));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+
+const now = new Date();
+const todayKey = keyOf(now.getFullYear(), now.getMonth(), now.getDate());
+const state = {
+  year: now.getFullYear(), month: now.getMonth(), sel: todayKey, ws: 0,
+  years: {}, status: '', confirmReset: false
+};
+// 신청서에 쓰는 기본값 (한 번 입력하면 기억)
+const prefs = { dept: '', name: '', halfPart: '오후반차', lastDir: '', open: true };
+
+function ensureYear(y) {
+  if (!state.years[y]) {
+    if (y === SEED_YEAR) state.years[y] = clone(SEED);
+    else {
+      const p = state.years[y - 1];
+      state.years[y] = { base: p ? p.base : 15, summer: 0, entries: {} };
+    }
+  }
+  return state.years[y];
+}
+function sanitize(x) {
+  const out = { base: Number(x && x.base) || 0, summer: Number(x && x.summer) || 0, entries: {} };
+  const e = (x && x.entries) || {};
+  for (const k of Object.keys(e)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
+    const v = e[k] || {};
+    const o = v.o === 1 || v.o === 2 ? v.o : 0, n = Math.max(0, Math.round((Number(v.n) || 0) * 100) / 100), d = v.d ? 1 : 0;
+    if (o || n || d) out.entries[k] = o && v.a ? { o, n, d, a: 1 } : { o, n, d };
+  }
+  return out;
+}
+
+/* ---------- 저장 (프로그램: 데이터 파일 / 브라우저: localStorage) ---------- */
+const STORE_KEY = 'leave-app';
+let saveTimer = null;
+function setStatus(s) { state.status = s; const el = $('status'); if (el) el.textContent = s; }
+function snapshot() { return { v: 3, settings: { ws: state.ws, ...prefs }, years: state.years }; }
+function schedule() {
+  setStatus('저장 중…');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 400);
+}
+async function flush() {
+  clearTimeout(saveTimer);
+  const data = snapshot();
+  try {
+    if (window.api) await window.api.save(data);
+    else localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    setStatus('저장됨');
+  } catch (e) { setStatus('저장하지 못했습니다'); }
+}
+window.addEventListener('beforeunload', () => { if (saveTimer) flush(); });
+async function load() {
+  let data = null;
+  try {
+    if (window.api) data = await window.api.load();
+    else data = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+  } catch (e) {}
+  if (!data) return;
+  const s = data.settings || {};
+  if (s.ws === 0 || s.ws === 1) state.ws = s.ws;
+  for (const k of Object.keys(prefs)) if (s[k] != null && typeof s[k] === typeof prefs[k]) prefs[k] = s[k];
+  for (const y of Object.keys(data.years || {})) if (/^\d{4}$/.test(y)) state.years[+y] = sanitize(data.years[y]);
+}
+
+/* ---------- 편집 ---------- */
+function setField(key, field, val) {
+  const y = state.years[state.year];
+  const cur = y.entries[key] || { o: 0, n: 0, d: 0 };
+  const next = { ...cur, [field]: val };
+  if (field === 'o' && val !== cur.o) delete next.a;
+  if (!next.o && !next.n && !next.d) delete y.entries[key]; else y.entries[key] = next;
+  schedule();
+  render();
+}
+
+/* ---------- 화면 ---------- */
+function seg(group, field, opts, cur) {
+  return '<div class="seg" role="group" aria-label="' + group + '">' + opts.map(([v, label]) =>
+    '<button type="button" data-field="' + field + '" data-val="' + v + '" aria-pressed="' + (cur === v) + '">' + label + '</button>').join('') + '</div>';
+}
+function render() {
+  const y = ensureYear(state.year), c = calc(y);
+  $('yval').textContent = state.year + '년';
+  document.querySelectorAll('#ws button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.ws === state.ws)));
+
+  const tot = $('total');
+  tot.className = 'total' + (c.total < 0 ? ' neg' : '');
+  tot.innerHTML = '<span class="num">' + fmt(c.total) + '</span><span class="unit">일</span>';
+  $('calc').innerHTML =
+    '<tr><td>기본연차</td><td class="v"><input id="base" type="number" step="0.5" min="0" value="' + y.base + '" aria-label="기본연차(일)"> 일</td></tr>' +
+    '<tr><td>휴무<small>연차 ' + c.full + '회</small></td><td class="v">− ' + fmt(c.full) + '일</td></tr>' +
+    '<tr><td>반차<small>' + c.half + '회 × 0.5일</small></td><td class="v">− ' + fmt(c.halfDays) + '일</td></tr>' +
+    '<tr><td>야근<small>' + fmt(c.night) + '시간 ÷ 8</small></td><td class="v plus">+ ' + fmt(c.nightDays) + '일</td></tr>' +
+    '<tr><td>당직<small>' + c.duty + '회 ÷ 2</small></td><td class="v plus">+ ' + fmt(c.dutyDays) + '일</td></tr>' +
+    '<tr><td>여름휴가</td><td class="v">− <input id="summer" type="number" step="0.5" min="0" value="' + y.summer + '" aria-label="여름휴가(일)"> 일</td></tr>' +
+    '<tr class="sum"><td>TOTAL</td><td class="v">' + fmt(c.total) + '일</td></tr>';
+
+  // 월 탭
+  const hasIn = Array.from({ length: 12 }, (_, m) => Object.keys(y.entries).some(k => k.startsWith(state.year + '-' + pad(m + 1))));
+  $('months').innerHTML = hasIn.map((h, m) => '<button type="button" data-m="' + m + '" class="' + (h ? 'has' : '') + '" aria-pressed="' + (m === state.month) + '">' + (m + 1) + '월</button>').join('');
+  $('mttl').textContent = state.year + '년 ' + (state.month + 1) + '월';
+
+  // 월 통계
+  const prefix = state.year + '-' + pad(state.month + 1) + '-';
+  const s = { o1: 0, o2: 0, n: 0, d: 0 };
+  Object.keys(y.entries).forEach(k => { if (k.startsWith(prefix)) { const v = y.entries[k]; if (v.o === 1) s.o1++; if (v.o === 2) s.o2++; s.n += v.n || 0; if (v.d) s.d++; } });
+  $('mstat').innerHTML = '<span>연차 <b>' + s.o1 + '</b></span><span>반차 <b>' + s.o2 + '</b></span><span>야근 <b>' + fmt(s.n) + '시간</b></span><span>당직 <b>' + s.d + '</b></span>';
+
+  // 달력
+  const first = new Date(state.year, state.month, 1);
+  const dim = new Date(state.year, state.month + 1, 0).getDate();
+  const off = (first.getDay() - state.ws + 7) % 7;
+  const cells = Math.ceil((off + dim) / 7) * 7;
+  let html = '';
+  for (let i = 0; i < 7; i++) { const dw = (state.ws + i) % 7; html += '<div class="dow ' + (dw === 0 ? 'sun' : dw === 6 ? 'sat' : '') + '">' + DOW[dw] + '</div>'; }
+  for (let i = 0; i < cells; i++) {
+    const d = i - off + 1;
+    if (d < 1 || d > dim) { html += '<div class="day blank"></div>'; continue; }
+    const k = keyOf(state.year, state.month, d), v = y.entries[k] || {};
+    const dw = (state.ws + (i % 7)) % 7;
+    const cls = ['day', dw === 0 ? 'sun' : '', dw === 6 ? 'sat' : '', k === todayKey ? 'today' : '', k === state.sel ? 'sel' : ''].join(' ');
+    const ok = v.a ? '<span class="ok" title="신청서 작성함">✓</span>' : '';
+    const pills = (v.o === 1 ? '<span class="pill o1">연차' + ok + '</span>' : v.o === 2 ? '<span class="pill o2">반차' + ok + '</span>' : '') +
+      (v.n ? '<span class="pill n1">야근 ' + fmt(v.n) + 'h</span>' : '') + (v.d ? '<span class="pill d1">당직</span>' : '');
+    html += '<button type="button" class="' + cls + '" data-k="' + k + '" aria-pressed="' + (k === state.sel) + '" aria-label="' + (state.month + 1) + '월 ' + d + '일 ' + DOW[dw] + '요일">' +
+      '<span class="n">' + d + '</span>' + pills + '</button>';
+  }
+  $('grid').innerHTML = html;
+
+  // 편집 영역
+  const ed = $('editor');
+  if (state.sel && state.sel.startsWith(prefix)) {
+    const d = +state.sel.slice(8), dw = new Date(state.year, state.month, d).getDay();
+    const v = y.entries[state.sel] || { o: 0, n: 0, d: 0 };
+    ed.hidden = false;
+    ed.innerHTML = '<h3>' + (state.month + 1) + '월 ' + d + '일 (' + DOW[dw] + ')</h3>' +
+      '<div class="row"><label>휴무</label>' + seg('휴무', 'o', [[0, '없음'], [1, '연차 (1)'], [2, '반차 (2)']], v.o) +
+        (v.o ? (v.a
+          ? '<span class="applied">✓ 신청서 작성함 <button type="button" class="linkbtn" id="unapply">표시 지우기</button></span>'
+          : '<button type="button" class="btn" id="formfor">이 날짜로 휴무신청서 작성</button>') : '') + '</div>' +
+      '<div class="row"><label>야근</label>' + seg('야근', 'n', [[0, '없음'], [2, '2시간'], [4, '4시간'], [8, '8시간']], v.n) + '<span class="hrs"><input id="hours" type="number" min="0" max="24" step="0.5" value="' + (v.n || 0) + '" aria-label="야근 시간"> 시간</span></div>' +
+      '<div class="row"><label>당직</label>' + seg('당직', 'd', [[0, '없음'], [1, '1회']], v.d) + '</div>';
+  } else { ed.hidden = true; ed.innerHTML = ''; }
+
+  $('resetbox').innerHTML = state.confirmReset
+    ? '<span class="confirm">' + state.year + '년 입력을 모두 지울까요? <button type="button" class="btn solid" id="doreset">지우기</button><button type="button" class="btn" id="noreset">취소</button></span>'
+    : '<button type="button" class="btn danger" id="reset">초기화</button>';
+  const st = $('status'); if (st) st.textContent = state.status;
+}
+
+/* ---------- 휴무신청서 ---------- */
+const dlg = { picks: [], kinds: new Set(), periodEdited: false };
+const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const longDate = k => { const t = parseKey(k); return t.getFullYear() + '년 ' + pad(t.getMonth() + 1) + '월 ' + pad(t.getDate()) + '일 (' + DOW[t.getDay()] + ')'; };
+const shortDate = k => { const t = parseKey(k); return t.getFullYear() + '/' + pad(t.getMonth() + 1) + '/' + pad(t.getDate()) + ' (' + DOW[t.getDay()] + ')'; };
+const nextDay = k => { const t = parseKey(k); t.setDate(t.getDate() + 1); return keyOf(t.getFullYear(), t.getMonth(), t.getDate()); };
+const labelOf = p => p.o === 1 ? '연차' : p.o === 2 ? p.part : p.kind;
+const kindOf = p => p.o === 1 ? '연차' : p.o === 2 ? '반차' : (p.kind === '오전반차' || p.kind === '오후반차' ? '반차' : p.kind);
+
+// 선택한 날짜 → 기간 문구. 연속된 연차는 "~"로 묶는다.
+function periodText(items) {
+  const list = items.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const segs = [];
+  for (const it of list) {
+    const lb = labelOf(it), last = segs[segs.length - 1];
+    if (last && lb === '연차' && last.label === '연차' && nextDay(last.to) === it.date) { last.to = it.date; last.days++; }
+    else segs.push({ from: it.date, to: it.date, label: lb, days: 1 });
+  }
+  if (!segs.length) return '';
+  if (segs.length === 1) {
+    const g = segs[0];
+    if (g.days > 1) return longDate(g.from) + ' ~ ' + longDate(g.to).slice(6) + ' (' + g.days + '일)';
+    return longDate(g.from) + (g.label === '연차' ? '' : ' ' + g.label);
+  }
+  return segs.map(g => shortDate(g.from) + (g.days > 1 ? ' ~ ' + shortDate(g.to) + ' ' + g.label + ' ' + g.days + '일' : ' ' + g.label)).join(' , ');
+}
+
+function openForm(onlyKey) {
+  const y = ensureYear(state.year);
+  const leaves = Object.keys(y.entries).filter(k => y.entries[k].o).sort();
+  // 특정 날짜에서 열면 그 날짜만, 상단 버튼으로 열면 오늘 이후 아직 신청서를 만들지 않은 날짜를 모두 선택
+  const pre = onlyKey && y.entries[onlyKey] && y.entries[onlyKey].o ? [onlyKey]
+    : leaves.filter(k => k >= todayKey && !y.entries[k].a);
+  dlg.picks = leaves.map(k => ({ date: k, o: y.entries[k].o, part: prefs.halfPart, applied: !!y.entries[k].a, on: pre.includes(k), cal: true }));
+  dlg.periodEdited = false;
+  dlg.kinds = new Set();
+  $('fapply').value = todayKey;
+  $('fdept').value = prefs.dept; $('fname').value = prefs.name;
+  ['freason', 'fdest', 'fproof', 'fnote'].forEach(id => { $(id).value = ''; });
+  $('fopen').checked = prefs.open;
+  $('exdate').value = '';
+  $('ferr').textContent = '';
+  syncKinds(); renderPicks(); syncPeriod();
+  $('formdlg').showModal();
+  const firstOn = $('picks').querySelector('input:checked');
+  if (firstOn) firstOn.scrollIntoView({ block: 'nearest' });
+}
+function renderPicks() {
+  $('picks').innerHTML = dlg.picks.length ? dlg.picks.map((p, i) =>
+    '<label class="pick"><input type="checkbox" data-pi="' + i + '"' + (p.on ? ' checked' : '') + '>' +
+    '<span class="when">' + longDate(p.date) + '</span>' +
+    (p.cal
+      ? (p.o === 1 ? '<span class="tag o1">연차</span>'
+        : '<span class="tag o2">반차</span><select data-part="' + i + '" aria-label="반차 구분">' +
+          ['오전반차', '오후반차'].map(x => '<option' + (p.part === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>')
+      : '<span class="tag ex">' + esc(p.kind) + '</span>') +
+    (p.applied ? '<span class="done">✓ 작성함</span>' : '') +
+    (p.cal ? '' : '<button type="button" class="del" data-del="' + i + '">삭제</button>') +
+    '</label>').join('')
+    : '<div class="empty">' + state.year + '년 달력에 기록한 연차·반차가 없습니다. 달력에 먼저 기록하거나 아래에서 날짜를 추가하세요.</div>';
+}
+function chosen() { return dlg.picks.filter(p => p.on); }
+function syncKinds() {
+  dlg.kinds = new Set(chosen().map(kindOf));
+  $('fkinds').innerHTML = KINDS.map(k => '<label><input type="checkbox" data-kind="' + k + '"' + (dlg.kinds.has(k) ? ' checked' : '') + '> ' + k + '</label>').join('');
+}
+function syncPeriod() { if (!dlg.periodEdited) $('fperiod').value = periodText(chosen()); }
+function selectionChanged() { syncKinds(); syncPeriod(); $('ferr').textContent = ''; }
+
+$('picks').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.pi != null) { dlg.picks[+t.dataset.pi].on = t.checked; selectionChanged(); }
+  else if (t.dataset.part != null) { dlg.picks[+t.dataset.part].part = t.value; prefs.halfPart = t.value; syncPeriod(); }
+});
+$('picks').addEventListener('click', e => {
+  const b = e.target.closest('[data-del]'); if (!b) return;
+  e.preventDefault();
+  dlg.picks.splice(+b.dataset.del, 1); renderPicks(); selectionChanged();
+});
+$('exadd').addEventListener('click', () => {
+  const d = $('exdate').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { $('ferr').textContent = '추가할 날짜를 먼저 고르세요.'; return; }
+  dlg.picks.push({ date: d, kind: $('exkind').value, on: true, cal: false });
+  dlg.picks.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  $('exdate').value = '';
+  renderPicks(); selectionChanged();
+});
+$('fkinds').addEventListener('change', e => { const k = e.target.dataset.kind; if (!k) return; if (e.target.checked) dlg.kinds.add(k); else dlg.kinds.delete(k); });
+$('fperiod').addEventListener('input', () => { dlg.periodEdited = $('fperiod').value.trim() !== ''; });
+$('dlgclose').addEventListener('click', () => $('formdlg').close());
+$('dlgcancel').addEventListener('click', () => $('formdlg').close());
+$('dlgform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const period = $('fperiod').value.trim(), apply = $('fapply').value;
+  if (!period) { $('ferr').textContent = '신청할 날짜를 선택하거나 기간을 입력하세요.'; return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(apply)) { $('ferr').textContent = '신청일자를 입력하세요.'; return; }
+  prefs.dept = $('fdept').value.trim(); prefs.name = $('fname').value.trim(); prefs.open = $('fopen').checked;
+  if (!window.api) { $('ferr').textContent = '엑셀 신청서는 설치한 프로그램에서 만들 수 있습니다.'; flush(); return; }
+  const picks = chosen();
+  const info = {
+    applyDate: apply, dept: prefs.dept, name: prefs.name, period,
+    reason: $('freason').value.trim(), dest: $('fdest').value.trim(), note: $('fnote').value.trim(), proof: $('fproof').value.trim(),
+    kinds: KINDS.filter(k => dlg.kinds.has(k)),
+    firstDate: picks.length ? picks[0].date : apply, lastDir: prefs.lastDir, open: prefs.open
+  };
+  $('dlgmake').disabled = true;
+  try {
+    const res = await window.api.createForm(info);
+    if (res.canceled) return;
+    if (res.error) { $('ferr').textContent = res.error; return; }
+    prefs.lastDir = res.dir || prefs.lastDir;
+    for (const p of picks) {
+      if (!p.cal) continue;
+      const yy = state.years[+p.date.slice(0, 4)], v = yy && yy.entries[p.date];
+      if (v && v.o) v.a = 1;
+    }
+    $('formdlg').close();
+    render();
+    await flush();
+    setStatus('신청서 저장: ' + res.filePath);
+  } catch (err) {
+    $('ferr').textContent = '신청서를 만들지 못했습니다: ' + (err && err.message || err);
+  } finally { $('dlgmake').disabled = false; }
+});
+
+/* ---------- 이벤트 ---------- */
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t || t.closest('dialog')) return;
+  if (t.id === 'yprev') { changeYear(-1); }
+  else if (t.id === 'ynext') { changeYear(1); }
+  else if (t.id === 'openform') { openForm(); }
+  else if (t.id === 'formfor') { openForm(state.sel); }
+  else if (t.id === 'unapply') { const v = state.years[state.year].entries[state.sel]; if (v) delete v.a; schedule(); render(); }
+  else if (t.dataset.ws != null) { state.ws = +t.dataset.ws; schedule(); render(); }
+  else if (t.dataset.m != null) { state.month = +t.dataset.m; state.sel = null; state.confirmReset = false; render(); }
+  else if (t.dataset.k) { state.sel = t.dataset.k; render(); }
+  else if (t.dataset.field) { setField(state.sel, t.dataset.field, +t.dataset.val); }
+  else if (t.id === 'reset') { state.confirmReset = true; render(); }
+  else if (t.id === 'noreset') { state.confirmReset = false; render(); }
+  else if (t.id === 'doreset') {
+    state.years[state.year].entries = {}; state.confirmReset = false; schedule(); render();
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'hours') {
+    setField(state.sel, 'n', Math.min(24, Math.max(0, Number(t.value) || 0)));
+  } else if (t.id === 'base' || t.id === 'summer') {
+    const v = Math.max(0, Number(t.value) || 0);
+    state.years[state.year][t.id] = v; schedule(); render();
+  }
+});
+function changeYear(dlt) {
+  const ny = Math.min(2100, Math.max(2010, state.year + dlt));
+  if (ny === state.year) return;
+  state.year = ny; state.confirmReset = false;
+  const sameYear = ny === now.getFullYear();
+  state.month = sameYear ? now.getMonth() : 0;
+  state.sel = sameYear ? todayKey : null;
+  render();
+}
+
+load().then(() => { render(); setStatus(''); }).catch(render);
+</script>
+</body>
+</html>
